@@ -1,0 +1,12 @@
+[plugin]
+id = "com.thororen.workshop-compare"
+name = "Workshop Compare"
+version = "1.0.0"
+author = "thororen"
+description = "Compare Workshop subscriptions, installed versions and enabled items with friends."
+
+[frontend]
+entry = "frontend/index.tsx"
+
+[compiler]
+output_path = "com.thororen.workshop-compare.star"

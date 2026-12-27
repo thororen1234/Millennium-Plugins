@@ -1,0 +1,12 @@
+[plugin]
+id = "com.thororen.refund-reminder"
+name = "Refund Reminder"
+version = "1.0.0"
+author = "thororen"
+description = "Reminders for recent Steam games approaching two weeks or two hours of play."
+
+[frontend]
+entry = "frontend/index.tsx"
+
+[compiler]
+output_path = "com.thororen.refund-reminder.star"

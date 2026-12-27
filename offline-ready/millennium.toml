@@ -1,0 +1,12 @@
+[plugin]
+id = "com.thororen.offline-ready"
+name = "Offline Ready"
+version = "1.0.0"
+author = "thororen"
+description = "Check installed games before taking Steam offline."
+
+[frontend]
+entry = "frontend/index.tsx"
+
+[compiler]
+output_path = "com.thororen.offline-ready.star"
