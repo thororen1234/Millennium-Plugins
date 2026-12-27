@@ -68,7 +68,7 @@ export async function watches(command, { appId, cc, maxPrice, minDiscount }, cur
       if (index === -1) throw new Error('No matching watch in this country.');
       records.splice(index, 1);
     } else {
-      if (maxPrice == null && minDiscount == null) throw new Error('Set --max-price or --min-discount.');
+      if (maxPrice == null && minDiscount == null) minDiscount = 1;
       const record = { appId, cc, maxPrice, minDiscount, history: records[index]?.history ?? [] };
       if (index === -1) records.push(record);
       else records[index] = record;

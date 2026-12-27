@@ -40,6 +40,16 @@ end
 
 ---@ffi
 ---@return string
+function saleWatches()
+    local path = fs.join(requests, "watches.json")
+    if fs.exists(path) and not fs.is_symlink(path) and fs.is_file(path) then
+        return utils.read_file(path) or "[]"
+    end
+    return "[]"
+end
+
+---@ffi
+---@return string
 function beginRead()
     disconnect()
     for _, entry in ipairs(fs.list(requests) or {}) do

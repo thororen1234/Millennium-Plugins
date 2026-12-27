@@ -29,7 +29,11 @@ try {
     for (const key of Object.keys(input)) {
       if (['integer', 'number'].includes(schema[key].type)) input[key] = Number(input[key]);
     }
-    console.log(JSON.stringify(await run(command, input)));
+    const data = await run(command, input);
+    if (command === 'claim') {
+      console.log(data.receipt);
+      if (data.image) console.log(`![Game artwork](${data.image})`);
+    } else console.log(JSON.stringify(data));
   }
 } catch (error) {
   console.error(error.message);

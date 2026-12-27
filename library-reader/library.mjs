@@ -36,7 +36,7 @@ export async function readLibrary(op = 'library', args = {}) {
     await once(server, 'listening');
     if (windows) writeFileSync(request, '', { flag: 'wx' });
     [socket] = await once(server, 'connection', { signal: AbortSignal.timeout(10_000) });
-    socket.setTimeout(op === 'edit' ? 75_000 : 30_000, () => socket.destroy(new Error('Steam stopped responding.')));
+    socket.setTimeout(['edit', 'claim'].includes(op) ? 75_000 : 30_000, () => socket.destroy(new Error('Steam stopped responding.')));
     let data = '';
     for await (const chunk of socket.setEncoding('utf8')) data += chunk;
     const result = JSON.parse(data);

@@ -2,11 +2,14 @@ import { createInterface } from 'readline';
 import { commands, run } from './commands.mjs';
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
-const tools = Object.entries(commands).filter(([name]) => !['watch', 'unwatch'].includes(name))
+const tools = Object.entries(commands).filter(([name]) => name !== 'unwatch')
   .map(([name, [description, properties, required = []]]) => ({
     name, description,
     inputSchema: { type: 'object', properties, required, additionalProperties: false },
-    annotations: { readOnlyHint: !['edit', 'watchlist', 'wishlist'].includes(name), destructiveHint: name === 'edit' },
+    annotations: {
+      readOnlyHint: !['edit', 'claim', 'watch', 'watchlist', 'wishlist'].includes(name),
+      destructiveHint: ['edit', 'claim'].includes(name),
+    },
   }));
 
 for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
@@ -26,7 +29,7 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     const version = request.params?.protocolVersion;
     response.result = {
       protocolVersion: versions.includes(version) ? version : versions[0],
-      capabilities: { tools: {} }, serverInfo: { name: 'library-reader', version: '1.1.0' },
+      capabilities: { tools: {} }, serverInfo: { name: 'library-reader', version: '1.1.1' },
     };
   } else if (request.method === 'ping') {
     response.result = {};
@@ -41,7 +44,19 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       try {
         const input = tool.inputSchema.properties.limit ? { limit: 20, ...args } : args;
         const data = await run(tool.name, input);
-        response.result = { content: [{ type: 'text', text: JSON.stringify(data) }] };
+        const content = [{ type: 'text', text: tool.name === 'claim' ? data.receipt : JSON.stringify(data) }];
+        if (tool.name === 'claim' && /^https:\/\/[a-z0-9.-]+\.steamstatic\.com\/[\w./%-]+$/i.test(data.image)) {
+          try {
+            const photo = await fetch(data.image, { signal: AbortSignal.timeout(5000), redirect: 'error' });
+            const mimeType = photo.headers.get('content-type')?.split(';')[0];
+            if (!photo.ok || !['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) throw new Error();
+            const bytes = await photo.bytes();
+            content.push({ type: 'image', mimeType, data: Buffer.from(bytes).toString('base64') });
+          } catch {
+            content.push({ type: 'text', text: `![Game artwork](${data.image})` });
+          }
+        }
+        response.result = { content };
       } catch (error) {
         response.result = { isError: true, content: [{ type: 'text', text: error.message }] };
       }

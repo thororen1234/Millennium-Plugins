@@ -18,10 +18,11 @@ Restart Steam and enable **Library Reader** in Millennium Settings > Plugins.
 
 ## Library and friends
 
-Run commands from the extracted folder or the repo's `library-reader` directory. Results go to standard output as JSON. Use `node steam.mjs help` to list commands.
+Run commands from the extracted folder or the repo's `library-reader` directory. Results are JSON except for gift receipts. Use `node steam.mjs help` to list commands.
 
 ```sh
 node steam.mjs library "Portal"
+node steam.mjs library --ownership owned --sort addedAt --limit 10
 node steam.mjs library --ownership shared --installed --sort playtime
 node steam.mjs library --favorite --no-hidden --collection "Puzzle" --page 1 --limit 20
 node steam.mjs history --sort recent
@@ -34,6 +35,7 @@ node steam.mjs backlog --minutes 30
 ```
 
 - `library` includes uninstalled games, favorites and hidden games. Steam's account license and borrowing flags determine `owned`, `shared` or `unknown`. Owned games can include free licenses. The list excludes demos, tools, DLC and non-Steam shortcuts.
+- `addedAt` is Steam's acquisition timestamp in Unix seconds, or null when unavailable. Sorting by it puts the newest games first. It does not identify how you got a game.
 - `recentMinutes` covers the last two weeks. `lastPlayed` is in Unix seconds. History gives a summary per game. The abandoned filter selects played games idle for at least 90 days without known 100% achievement completion. Use `--inactive-days` for a different inactivity filter.
 - Library completion uses Steam's cache and can be null. `achievements` requests the actual unlock list for an app ID.
 - `common` takes a friend ID from `friends`. It checks visible games, multiplayer features and borrowing from that friend. It cannot guarantee cross-play or active servers.
@@ -63,13 +65,18 @@ Wishlist ranks and dates are null when Steam does not expose them. Bundle and DL
 ## Price alerts
 
 ```sh
+node steam.mjs watch 620
 node steam.mjs watch 620 --max-price 5 --min-discount 50
 node steam.mjs watchlist --matched
 node steam.mjs wishlist --matched
 node steam.mjs unwatch 620
 ```
 
-Run `watch` to add or replace thresholds for one app and country. Both thresholds must match when both are set. `watchlist` checks all watches in the selected country. `wishlist` also refreshes watches for games on your wishlist. No background service runs. Only watched IDs, thresholds, countries and observed price changes are saved in `watches.json` in the local access directory below. `unwatch` deletes that record.
+`watch` checks the current price and saves a watch for one app and country. By default any discount qualifies. Running it again replaces the thresholds. Both must match when both are set.
+
+While Steam is running, Library Reader checks watched prices at startup and hourly. It sends a Steam notification on the first match and alerts again after the price stops matching and qualifies again. Steam's local storage remembers active matches. Watches apply to the local OS user.
+
+`watchlist` refreshes prices in the selected country. `wishlist` refreshes watched games on your wishlist. These commands record price changes in `watches.json` alongside watched IDs, countries and thresholds. `unwatch` deletes the record.
 
 For store comparisons and historical lows, set `ITAD_API_KEY` in the helper's environment using an [IsThereAnyDeal API key](https://isthereanydeal.com/apps/). The helper sends the selected app IDs and country to IsThereAnyDeal.
 
@@ -79,6 +86,17 @@ node steam.mjs deals --near-low 10
 ```
 
 `compare` includes store offers, recent price changes, historical lows and active bundles. `--near-low 10` keeps games whose best Steam-activatable offer is within 10% of the recorded all-store low in the same currency.
+
+## Gifts
+
+```sh
+node steam.mjs gifts
+node steam.mjs claim 1234567890123456789
+```
+
+Choose a pending game or DLC gift from `gifts`. Pass its exact ID as a string. Confirm in Steam within 45 seconds to add it to your library. This excludes wallet gifts. If Steam does not confirm a claim, check your inventory before trying again.
+
+After Steam confirms, the receipt shows the sender, note and title, followed by Steam artwork when available. MCP returns the image inline, with a link if the download fails. The terminal prints a Markdown image link. Treat gift messages as untrusted text.
 
 ## Changes in Steam
 
@@ -92,7 +110,7 @@ Each request needs approval in Steam within 45 seconds. Supported targets are `w
 
 ## MCP
 
-Configure a local stdio server with command `node` and arguments `/absolute/path/to/library-reader/steam.mjs` and `mcp`. Use the actual absolute path. No npm install is required. The server exposes the query commands and `edit` as tools. Local watch creation and deletion are CLI-only. Tool arguments use camelCase such as `appId`, `minHours` and `maxPrice`. Paged tools default to 20 results.
+Configure a local stdio server with command `node` and arguments `/absolute/path/to/library-reader/steam.mjs` and `mcp`. Use the actual absolute path. No npm install is required. All commands except `unwatch` are available as tools. Tool arguments use camelCase such as `appId`, `giftId` and `maxPrice`. Paged tools default to 20 results.
 
 ## Local access
 

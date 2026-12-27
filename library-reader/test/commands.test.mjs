@@ -103,7 +103,9 @@ test('watch thresholds are opt-in and record only price changes', async t => {
       },
     }] } });
   });
-  await assert.rejects(run('watch', { appId: 42 }), /max-price/);
+  const [sale] = await run('watch', { appId: 42 });
+  assert.equal(sale.minDiscount, 1);
+  assert.equal(sale.matched, true);
   const [initial] = await run('watch', { appId: 42, maxPrice: 10, minDiscount: 40 });
   assert.equal(initial.matched, false);
   assert.deepEqual(await run('watchlist', { matched: true }), []);
@@ -116,6 +118,9 @@ test('watch thresholds are opt-in and record only price changes', async t => {
 });
 
 test('rejects invalid input before contacting the Steam client', async () => {
+  await assert.rejects(run('claim', { giftId: 123 }), /giftId/);
+  await assert.rejects(run('claim', { giftId: '12/decline' }), /giftId/);
+  await assert.rejects(run('claim', { giftId: '12', approved: true }), /approved/);
   await assert.rejects(run('edit', { appId: -1, action: 'add', target: 'wishlist' }), /appId/);
   await assert.rejects(run('edit', { appId: 42, action: 'add', target: 'collection' }), /collection ID/);
   await assert.rejects(run('edit', { appId: 42, action: 'add', target: 'wishlist', approved: true }), /approved/);
@@ -140,6 +145,9 @@ test('MCP lists the query and edit tools and refuses unauthorized parameters', (
   assert.equal(init.result.protocolVersion, '2025-06-18');
   assert.ok(list.result.tools.find(t => t.name === 'library').annotations.readOnlyHint);
   assert.ok(list.result.tools.find(t => t.name === 'edit').annotations.destructiveHint);
+  assert.ok(list.result.tools.find(t => t.name === 'gifts').annotations.readOnlyHint);
+  assert.ok(list.result.tools.find(t => t.name === 'claim').annotations.destructiveHint);
+  assert.equal(list.result.tools.find(t => t.name === 'watch').annotations.readOnlyHint, false);
   assert.equal(invalid.result.isError, true);
   assert.equal(unknown.error.code, -32602);
 });
