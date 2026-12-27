@@ -1,0 +1,18 @@
+{
+  "name": "library-reader",
+  "private": true,
+  "releaseFiles": [
+    "steam.mjs",
+    "library.mjs"
+  ],
+  "scripts": {
+    "build": "starlight lsp && tsc --noEmit && starlight pack --release",
+    "test": "node --test",
+    "prepare": "node -e \"if (process.platform !== 'darwin') require('child_process').execSync('starlight lsp', { stdio: 'inherit' })\""
+  },
+  "devDependencies": {
+    "@steambrew/starlight": "1.1.7",
+    "@types/react": "19.1.1",
+    "typescript": "5.9.3"
+  }
+}

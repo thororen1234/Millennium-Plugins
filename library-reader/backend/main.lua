@@ -1,0 +1,92 @@
+local millennium = require("millennium")
+local fs = require("fs")
+local getenv = require("utils").getenv
+local windows = jit.os == "Windows"
+local mac = jit.os == "OSX"
+local requests = windows and fs.join(getenv("LOCALAPPDATA"), "Millennium", "LibraryReader")
+    or fs.join(getenv("HOME"), ".library-reader")
+local AF_UNIX, SOCK_STREAM = 1, 1
+local SOL_SOCKET = mac and 0xffff or 1
+local SO_SNDTIMEO = mac and 0x1005 or 21
+local MSG_NOSIGNAL = mac and 0x80000 or 0x4000
+local pipe, fd, ffi, addr, timeout
+
+if not windows then
+    ffi = require("ffi")
+    addr = ffi.new(mac
+        and "struct { uint8_t sun_len; uint8_t sun_family; char sun_path[104]; }"
+        or "struct { uint16_t sun_family; char sun_path[108]; }")
+    addr.sun_family = AF_UNIX
+    if mac then addr.sun_len = ffi.sizeof(addr) end
+    timeout = ffi.new("long[2]", 5, 0)
+    ffi.cdef[[
+        int socket(int domain, int type, int protocol);
+        int setsockopt(int fd, int level, int option, const void *value, unsigned int len);
+        int connect(int fd, const void *addr, unsigned int len);
+        long send(int fd, const void *data, size_t size, int flags);
+        int close(int fd);
+    ]]
+end
+
+local function disconnect()
+    if pipe then
+        pipe:close()
+        pipe = nil
+    elseif fd then
+        ffi.C.close(fd)
+        fd = nil
+    end
+end
+
+---@ffi
+---@return boolean
+function beginRead()
+    disconnect()
+    for _, entry in ipairs(fs.list(requests) or {}) do
+        local valid = not entry.is_symlink and #entry.name == 32 and entry.name:match("^%x+$")
+        if valid and windows and entry.size == 0 and fs.remove(entry.path) then
+            pipe = io.open([[\\.\pipe\library-reader-]] .. entry.name, "r+b")
+            if pipe then return true end
+        elseif valid and not windows and not entry.is_file and not entry.is_directory
+            and #entry.path < ffi.sizeof(addr.sun_path) then
+            ffi.copy(addr.sun_path, entry.path)
+            fd = ffi.C.socket(AF_UNIX, SOCK_STREAM, 0)
+            if fd < 0 then return false end
+            if ffi.C.setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, timeout, ffi.sizeof(timeout)) == 0
+                and ffi.C.connect(fd, addr, ffi.sizeof(addr)) == 0 then
+                return true
+            end
+            disconnect()
+        end
+    end
+    return false
+end
+
+---@ffi
+---@param games string
+---@return boolean
+function finishRead(games)
+    if pipe then
+        local ok = pipe:write(games)
+        local closed = pipe:close()
+        pipe = nil
+        return ok ~= nil and closed ~= nil
+    end
+    if not fd then return false end
+    local data = ffi.cast("const char *", games)
+    local offset = 0
+    while offset < #games do
+        local sent = tonumber(ffi.C.send(fd, data + offset, #games - offset, MSG_NOSIGNAL))
+        if sent <= 0 then break end
+        offset = offset + sent
+    end
+    disconnect()
+    return offset == #games
+end
+
+return {
+    on_load = function()
+        millennium.ready()
+    end,
+    on_unload = disconnect
+}

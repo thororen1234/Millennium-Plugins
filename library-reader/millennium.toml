@@ -1,0 +1,16 @@
+[plugin]
+id = "com.thororen.library-reader"
+name = "Library Reader"
+version = "1.0.0"
+author = "thororen"
+description = "Answers local requests for your Steam library."
+
+[backend]
+entry = "backend/main.lua"
+sources = ["backend/**/*.lua"]
+
+[frontend]
+entry = "frontend/index.tsx"
+
+[compiler]
+output_path = "com.thororen.library-reader.star"

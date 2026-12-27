@@ -1,0 +1,84 @@
+name: Release plugin
+run-name: Release ${{ github.ref_name }}
+
+on:
+  push:
+    tags:
+      - '*/v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      plugin: ${{ steps.build.outputs.plugin }}
+      title: ${{ steps.build.outputs.title }}
+      tests: ${{ steps.build.outputs.tests }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.28.2
+      - id: build
+        run: python3 .github/build-release.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+
+  test:
+    needs: build
+    if: needs.build.outputs.tests == 'true'
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: ${{ needs.build.outputs.plugin }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.28.2
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y luajit
+      - if: runner.os == 'macOS'
+        run: brew install luajit
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm test
+
+  release:
+    needs: [build, test]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      (needs.build.outputs.tests == 'false' || needs.test.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release/
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ needs.build.outputs.title }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/*.zip release/*.star \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TITLE" \
+            --notes "Download the ZIP for the full package or the .star file for the plugin alone."
