@@ -1,10 +1,10 @@
 local millennium = require("millennium")
 local fs = require("fs")
-local getenv = require("utils").getenv
+local utils = require("utils")
 local windows = jit.os == "Windows"
 local mac = jit.os == "OSX"
-local requests = windows and fs.join(getenv("LOCALAPPDATA"), "Millennium", "LibraryReader")
-    or fs.join(getenv("HOME"), ".library-reader")
+local requests = windows and fs.join(utils.getenv("LOCALAPPDATA"), "Millennium", "LibraryReader")
+    or fs.join(utils.getenv("HOME"), ".library-reader")
 local AF_UNIX, SOCK_STREAM = 1, 1
 local SOL_SOCKET = mac and 0xffff or 1
 local SO_SNDTIMEO = mac and 0x1005 or 21
@@ -39,27 +39,37 @@ local function disconnect()
 end
 
 ---@ffi
----@return boolean
+---@return string
 function beginRead()
     disconnect()
     for _, entry in ipairs(fs.list(requests) or {}) do
         local valid = not entry.is_symlink and #entry.name == 32 and entry.name:match("^%x+$")
         if valid and windows and entry.size == 0 and fs.remove(entry.path) then
             pipe = io.open([[\\.\pipe\library-reader-]] .. entry.name, "r+b")
-            if pipe then return true end
         elseif valid and not windows and not entry.is_file and not entry.is_directory
             and #entry.path < ffi.sizeof(addr.sun_path) then
             ffi.copy(addr.sun_path, entry.path)
             fd = ffi.C.socket(AF_UNIX, SOCK_STREAM, 0)
-            if fd < 0 then return false end
-            if ffi.C.setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, timeout, ffi.sizeof(timeout)) == 0
-                and ffi.C.connect(fd, addr, ffi.sizeof(addr)) == 0 then
-                return true
+            if fd < 0 then
+                fd = nil
+                return ""
+            end
+            if ffi.C.setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, timeout, ffi.sizeof(timeout)) ~= 0
+                or ffi.C.connect(fd, addr, ffi.sizeof(addr)) ~= 0 then
+                disconnect()
+            end
+        end
+        if pipe or fd then
+            local path = entry.path .. ".query"
+            if not fs.exists(path) then return '{"op":"library"}' end
+            if not fs.is_symlink(path) and fs.is_file(path) and (fs.file_size(path) or math.huge) <= 4096 then
+                local query = utils.read_file(path)
+                if query and #query > 0 then return query end
             end
             disconnect()
         end
     end
-    return false
+    return ""
 end
 
 ---@ffi

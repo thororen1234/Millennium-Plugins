@@ -1,12 +1,12 @@
 # Library Reader
 
-Read games from the running Steam client and check Steam's public store for deals and similar games. No API key is needed.
+Query the running Steam client from a terminal or an MCP client. Read your library on demand, check deals and compare games with what you already play. Only IsThereAnyDeal features need an API key.
 
 ## Install
 
-Download `library-reader.zip` from [Releases](https://github.com/thororen1234/Millennium-Plugins/releases) and extract it. Keep the two `.mjs` files together. The helper requires Node.js 22 or later.
+Extract `library-reader.zip` from [Releases](https://github.com/thororen1234/Millennium-Plugins/releases). Keep all six `.mjs` files together. The helper requires Node.js 22.14 or later.
 
-Copy `com.thororen.library-reader.star` into the Millennium plugins folder.
+Copy `com.thororen.library-reader.star` to the Millennium plugins folder. When upgrading, replace both the plugin and the helper files.
 
 | System | Plugins folder |
 | --- | --- |
@@ -16,39 +16,97 @@ Copy `com.thororen.library-reader.star` into the Millennium plugins folder.
 
 Restart Steam and enable **Library Reader** in Millennium Settings > Plugins.
 
-## Queries
+## Library and friends
 
-Run these from the extracted folder or the repo's `library-reader` directory. Results go to standard output as JSON.
+Run commands from the extracted folder or the repo's `library-reader` directory. Results go to standard output as JSON. Use `node steam.mjs help` to list commands.
 
 ```sh
-node steam.mjs library
 node steam.mjs library "Portal"
+node steam.mjs library --ownership shared --installed --sort playtime
+node steam.mjs library --favorite --no-hidden --collection "Puzzle" --page 1 --limit 20
+node steam.mjs history --sort recent
+node steam.mjs history --abandoned
+node steam.mjs achievements 620 --no-unlocked
+node steam.mjs collections
+node steam.mjs friends
+node steam.mjs common 12345 --coop
+node steam.mjs backlog --minutes 30
+```
+
+- `library` includes uninstalled games, favorites and hidden games. Steam's account license and borrowing flags determine `owned`, `shared` or `unknown`. Owned games can include free licenses. The list excludes demos, tools, DLC and non-Steam shortcuts.
+- `recentMinutes` covers the last two weeks. `lastPlayed` is in Unix seconds. History gives a summary per game. The abandoned filter selects played games idle for at least 90 days without known 100% achievement completion. Use `--inactive-days` for a different inactivity filter.
+- Library completion uses Steam's cache and can be null. `achievements` requests the actual unlock list for an app ID.
+- `common` takes a friend ID from `friends`. It checks visible games, multiplayer features and borrowing from that friend. It cannot guarantee cross-play or active servers.
+- `backlog` ranks unplayed and inactive games. Tag-based session estimates favor shorter games when time is limited. They do not measure time to finish.
+
+## Store and deals
+
+```sh
 node steam.mjs search "Portal"
 node steam.mjs details 620
 node steam.mjs related 620
-node steam.mjs deals
-node steam.mjs deals "survival" --page 2 --cc US
+node steam.mjs recommend --min-hours 50 --tag "Co-op,Survival" --max-price 15 --min-rating 95
+node steam.mjs deals --tag "Co-op" --min-discount 60 --sort price --cc US
+node steam.mjs wishlist --max-price 20
+node steam.mjs bundle 232
+node steam.mjs dlc 1091500
 ```
 
-`library` accepts a name or app ID. It returns game names, IDs, local install status, playtime in minutes and last played in Unix seconds. It includes uninstalled games and can include shared games. It excludes demos, tools, DLC and non-Steam shortcuts.
+`search` and `details` work without Steam. `details` includes genres, mechanics and lifetime reviews. Recent reviews cover 30 days when Steam displays them. `related` and `deals` exclude library titles unless you pass `--all`, which also works without Steam.
 
-`deals` and `related` exclude library games by default. Add `--all` to include them and run without Steam. `search` and `details` always use the public store only. Prices default to the US storefront. Use `--cc` to change countries. Search and deals read one page of up to 50 results at a time.
+`recommend` starts with Steam's related games for up to three of your most played titles. It ranks matches by tags weighted by playtime and favorites. Hidden games do not influence recommendations. `--min-hours` sets the minimum playtime for source games.
+
+Prices default to US dollars. Use `--cc` for another storefront. Search and deals page through up to 50 store rows before filtering. Use `--page` and `--limit` to move through results. Store sort options include `price`, `discount`, `rating`, `reviews` and `name`.
+
+Wishlist ranks and dates are null when Steam does not expose them. Bundle and DLC comparisons use the current account's licenses and public Steam prices. Complete-the-set estimates apply the bundle discount to missing items. `cheapestUpgrade` compares listed editions, bundles and separate purchases for all missing DLC. It can be null when prices are missing or the base game is borrowed. Check checkout pricing and eligibility before buying.
+
+## Price alerts
+
+```sh
+node steam.mjs watch 620 --max-price 5 --min-discount 50
+node steam.mjs watchlist --matched
+node steam.mjs wishlist --matched
+node steam.mjs unwatch 620
+```
+
+Run `watch` to add or replace thresholds for one app and country. Both thresholds must match when both are set. `watchlist` checks all watches in the selected country. `wishlist` also refreshes watches for games on your wishlist. No background service runs. Only watched IDs, thresholds, countries and observed price changes are saved in `watches.json` in the local access directory below. `unwatch` deletes that record.
+
+For store comparisons and historical lows, set `ITAD_API_KEY` in the helper's environment using an [IsThereAnyDeal API key](https://isthereanydeal.com/apps/). The helper sends the selected app IDs and country to IsThereAnyDeal.
+
+```sh
+node steam.mjs compare 620
+node steam.mjs deals --near-low 10
+```
+
+`compare` includes store offers, recent price changes, historical lows and active bundles. `--near-low 10` keeps games whose best Steam-activatable offer is within 10% of the recorded all-store low in the same currency.
+
+## Changes in Steam
+
+```sh
+node steam.mjs edit 620 --action add --target wishlist
+node steam.mjs edit 620 --action remove --target favorite
+node steam.mjs edit 620 --action add --target collection --collection "collection-id"
+```
+
+Each request needs approval in Steam within 45 seconds. Supported targets are `wishlist`, `favorite`, `hidden` and existing static collections. Use the ID from `collections`. The helper cannot approve a change or buy games.
+
+## MCP
+
+Configure a local stdio server with command `node` and arguments `/absolute/path/to/library-reader/steam.mjs` and `mcp`. Use the actual absolute path. No npm install is required. The server exposes the query commands and `edit` as tools. Local watch creation and deletion are CLI-only. Tool arguments use camelCase such as `appId`, `minHours` and `maxPrice`. Paged tools default to 20 results.
 
 ## Local access
 
-Run the helper as the same user as Steam. The plugin checks for requests once a second and reads the library only on request. Windows uses a temporary named pipe and an empty request file. Linux and macOS use a temporary Unix socket in `~/.library-reader/`. The directory must be private to your user (mode `700`).
+Run the helper as the same user as Steam. Windows uses a temporary named pipe and request markers under `%LOCALAPPDATA%/Millennium/LibraryReader`. Linux and macOS use a temporary Unix socket in `~/.library-reader/` with directory mode `700`. Some commands also use a temporary `.query` file for arguments. The plugin checks once a second and saves no library export. Other processes running as your user can request data or prompt for a change.
 
-The plugin saves no game list. Other processes running as your user can request the library. Store queries send search terms or app IDs to Steam. The helper filters results locally without uploading your library.
+Steam receives store searches and requested IDs, including recommendation seeds and wishlist lookups. Library filtering happens locally. Account features depend on Steam client internals and the signed-in Store session. If account data is unavailable, open the Store and retry.
 
 ## Development
 
-Run the tests with pnpm. Linux and macOS also need LuaJIT on the path.
+Linux and macOS tests require LuaJIT on the path.
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm test
 ```
 
-Run `pnpm run build` on x64 Windows or Linux to create the `.star` file for all three platforms. The bundled Starlight compiler has no macOS binary.
-
-To publish a release, set the version in `millennium.toml` and push a matching tag such as `library-reader/v1.0.0`. The [release workflow](https://github.com/thororen1234/Millennium-Plugins/blob/main/.github/workflows/release.yml) tests each platform and publishes the ZIP and standalone plugin.
+Run `pnpm run build` on x64 Windows or Linux to create the `.star` file for all three platforms. The bundled Starlight compiler has no macOS binary. See the [release guide](https://github.com/thororen1234/Millennium-Plugins/blob/main/.github/RELEASING.md) for tagging and packaging.

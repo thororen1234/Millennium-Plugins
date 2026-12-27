@@ -1,7 +1,19 @@
 local id = arg[1]
 package.loaded.millennium = { ready = function() end }
-package.loaded.utils = { getenv = os.getenv }
+package.loaded.utils = {
+    getenv = os.getenv,
+    read_file = function(path)
+        local file = assert(io.open(path, "rb"))
+        local query = file:read("*a")
+        file:close()
+        return query
+    end
+}
 package.loaded.fs = {
+    exists = function() return arg[2] ~= nil end,
+    is_symlink = function() return false end,
+    is_file = function() return true end,
+    file_size = function() return 64 end,
     join = function(...) return table.concat({...}, "/") end,
     list = function(path)
         return {{ name = id, path = path .. "/" .. id, is_file = false, is_directory = false }}
@@ -10,6 +22,11 @@ package.loaded.fs = {
 
 local plugin = dofile("backend/main.lua")
 plugin.on_load()
-assert(beginRead())
-assert(finishRead('[{"appId":42,"name":"' .. string.rep("猫", 500000) .. '"}]'))
+if arg[2] then
+    assert(beginRead() == '{"appId":42,"op":"achievements"}')
+    assert(finishRead('{"op":"achievements","data":[]}'))
+else
+    assert(beginRead() == '{"op":"library"}')
+    assert(finishRead('[{"appId":42,"name":"' .. string.rep("猫", 500000) .. '"}]'))
+end
 plugin.on_unload()

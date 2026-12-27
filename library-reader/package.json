@@ -3,7 +3,11 @@
   "private": true,
   "releaseFiles": [
     "steam.mjs",
-    "library.mjs"
+    "library.mjs",
+    "commands.mjs",
+    "store.mjs",
+    "prices.mjs",
+    "mcp.mjs"
   ],
   "scripts": {
     "build": "starlight lsp && tsc --noEmit && starlight pack --release",

@@ -1,9 +1,9 @@
 [plugin]
 id = "com.thororen.library-reader"
 name = "Library Reader"
-version = "1.0.0"
+version = "1.1.0"
 author = "thororen"
-description = "Answers local requests for your Steam library."
+description = "Query your library, find deals and manage wishlists and collections with confirmation."
 
 [backend]
 entry = "backend/main.lua"
