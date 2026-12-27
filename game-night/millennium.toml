@@ -1,0 +1,16 @@
+[plugin]
+id = "com.thororen.game-night"
+name = "Game Night"
+version = "1.0.0"
+author = "thororen"
+description = "Pick a multiplayer game with friends and compare the cost of missing copies."
+
+[backend]
+entry = "backend/main.lua"
+sources = ["backend/**/*.lua"]
+
+[frontend]
+entry = "frontend/index.tsx"
+
+[compiler]
+output_path = "com.thororen.game-night.star"

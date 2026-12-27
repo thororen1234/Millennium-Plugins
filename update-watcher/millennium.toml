@@ -1,0 +1,16 @@
+[plugin]
+id = "com.thororen.update-watcher"
+name = "Update Watcher"
+version = "1.0.0"
+author = "thororen"
+description = "Patch notes since you last played and local build history."
+
+[backend]
+entry = "backend/main.lua"
+sources = ["backend/**/*.lua"]
+
+[frontend]
+entry = "frontend/index.tsx"
+
+[compiler]
+output_path = "com.thororen.update-watcher.star"

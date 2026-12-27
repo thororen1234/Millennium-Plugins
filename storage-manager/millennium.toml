@@ -1,0 +1,12 @@
+[plugin]
+id = "com.thororen.storage-manager"
+name = "Smart Storage Manager"
+version = "1.0.0"
+author = "thororen"
+description = "Plan which games to uninstall to free space in a Steam library."
+
+[frontend]
+entry = "frontend/index.tsx"
+
+[compiler]
+output_path = "com.thororen.storage-manager.star"
