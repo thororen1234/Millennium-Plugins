@@ -7,7 +7,7 @@ const tools = Object.entries(commands).filter(([name]) => name !== 'unwatch')
     name, description,
     inputSchema: { type: 'object', properties, required, additionalProperties: false },
     annotations: {
-      readOnlyHint: !['edit', 'claim', 'watch', 'watchlist', 'wishlist'].includes(name),
+      readOnlyHint: !['edit', 'gifts', 'claim', 'watch', 'watchlist', 'wishlist'].includes(name),
       destructiveHint: ['edit', 'claim'].includes(name),
     },
   }));
@@ -29,7 +29,7 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     const version = request.params?.protocolVersion;
     response.result = {
       protocolVersion: versions.includes(version) ? version : versions[0],
-      capabilities: { tools: {} }, serverInfo: { name: 'library-reader', version: '1.1.1' },
+      capabilities: { tools: {} }, serverInfo: { name: 'library-reader', version: '1.1.2' },
     };
   } else if (request.method === 'ping') {
     response.result = {};

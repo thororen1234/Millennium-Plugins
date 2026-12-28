@@ -9,6 +9,8 @@ type Game = SteamAppOverview & {
 
 type Collection = { id: string; displayName: string; bIsDynamic: boolean; apps: Set<number> };
 type Request = { op: string; appId: number; friendId: number; action: string; target: string; collection: string; giftId: string };
+type Gift = { giftId: string; title?: string; from: string; profile?: string; note: string; image: string | null };
+type SavedGift = Gift & { firstSeenAt: number; claimedAt?: number };
 type Watch = { appId: number; cc: string; maxPrice?: number; minDiscount?: number };
 type Offer = {
   appid: number; name: string; success: number; is_free?: boolean;
@@ -16,6 +18,7 @@ type Offer = {
 };
 
 const client = window as unknown as {
+  SteamClient?: { Apps?: { RegisterForShowPendingGiftsDialog?(callback: () => void): { unregister(): void } } };
   appStore: {
     m_bIsInitialized: boolean;
     allApps: Game[];
@@ -49,6 +52,22 @@ export default definePlugin(() => {
   let saleTimer: number;
   let stopped = false;
   let cancelApproval: (() => void) | undefined;
+  let nextGiftCheck = Date.now() + 10000;
+  let lastGiftCount = 0;
+  const giftDialog = client.SteamClient?.Apps?.RegisterForShowPendingGiftsDialog?.(() => { nextGiftCheck = 0; });
+
+  async function giftHistory(account: string): Promise<SavedGift[]> {
+    const raw = await backend.giftHistory(account);
+    const error = new Error('Could not read saved gifts. Check the Library Reader data folder.');
+    let history;
+    try {
+      history = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    } catch {
+      throw error;
+    }
+    if (!Array.isArray(history) || history.some(g => typeof g?.giftId !== 'string' || typeof g.from !== 'string')) throw error;
+    return history;
+  }
 
   async function checkSales() {
     try {
@@ -119,9 +138,17 @@ export default definePlugin(() => {
       const { appStore: store, collectionStore: collections, friendStore: friends } = client;
       if (!store?.m_bIsInitialized) return;
       const raw = await backend.beginRead();
-      if (!raw || stopped) return;
-      pending = true;
-      const { op, appId, friendId, action, target, collection, giftId } = (typeof raw === 'string' ? JSON.parse(raw) : raw) as Request;
+      if (stopped) return;
+      pending = !!raw;
+      if (!pending) {
+        const count = window.App?.m_CurrentUser?.NotificationCounts?.gifts ?? 0;
+        if (count > lastGiftCount) nextGiftCheck = 0;
+        lastGiftCount = count;
+        if (Date.now() < nextGiftCheck || !friends?.currentUserSteamID || window.App?.m_CurrentUser?.bIsOfflineMode) return;
+        nextGiftCheck = Date.now() + 300000;
+      }
+      const request = raw || { op: 'gifts' };
+      const { op, appId, friendId, action, target, collection, giftId } = (typeof request === 'string' ? JSON.parse(request) : request) as Request;
       const validId = Number.isSafeInteger(appId) && appId > 0 && appId <= 0xffffffff;
       const custom = [...(collections?.collectionsFromStorage?.values() ?? [])]
         .filter(c => !['favorite', 'hidden'].includes(c.id) && !collections?.BIsSystemCollectionId(c.id));
@@ -185,18 +212,23 @@ export default definePlugin(() => {
           if (!Array.isArray(account.rgWishlist)) throw new Error('Steam did not return your wishlist.');
           data = { ids: account.rgWishlist, steamId: friends.currentUserSteamID.ConvertTo64BitString() };
         }
+      } else if (op === 'gift-history') {
+        const account = friends.currentUserSteamID.ConvertTo64BitString();
+        data = await giftHistory(account);
+        if (account !== friends.currentUserSteamID.ConvertTo64BitString()) throw new Error('Steam account changed.');
       } else if (op === 'gifts' || (op === 'claim' && typeof giftId === 'string' && /^[1-9][0-9]{0,19}$/.test(giftId))) {
         const account = friends.currentUserSteamID.ConvertTo64BitString();
         const community = 'https://steamcommunity.com';
         const page = await client.steamAjaxRequest.get<string>(
-          community + '/my/inventory/?l=english&t=' + Date.now(), { timeout: 10000 });
+          community + '/my/inventory/?l=english&t=' + Date.now(), { timeout: pending ? 10000 : 6000 });
+        if (stopped || account !== friends.currentUserSteamID.ConvertTo64BitString()) throw new Error('Steam account changed.');
         const template = document.createElement('template');
         template.innerHTML = page;
         const tab = template.content.querySelector('#tabcontent_pendinggifts');
         if (!tab || page.match(/\bg_steamID\s*=\s*["'](\d+)["']/)?.[1] !== account) {
           throw new Error('Open your Steam Community inventory and check that you are signed in.');
         }
-        const gifts = [];
+        const gifts: Gift[] = [];
         for (const item of tab.querySelectorAll('.pending_gift')) {
           const id = item.id.match(/^pending_gift_([1-9][0-9]{0,19})$/)?.[1];
           if (!id || item.matches('.pending_wallet_gift') || item.querySelector('.pending_giftcard_leftcol')) continue;
@@ -213,9 +245,38 @@ export default definePlugin(() => {
           const signature = item.querySelector('.signature_line');
           const from = signature?.querySelector('a:not(.playerAvatar):not(.playerAvatar a)')?.textContent?.trim()
             || signature?.textContent?.trim() || 'Unknown';
-          const note = item.querySelector('.gift_msg_body')?.textContent?.trim() || '';
-          gifts.push({ giftId: id, title, from, note, image });
+          const profile = signature?.querySelector('a[href*="/profiles/"], a[href*="/id/"]')?.getAttribute('href')
+            ?.match(/^https:\/\/steamcommunity\.com\/(?:profiles\/\d+|id\/[\w-]+)\/?$/)?.[0];
+          const note = [...item.querySelectorAll('.gift_msg_body')].map(message => {
+            message.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+            return message.textContent?.trim();
+          }).join('\n');
+          gifts.push({ giftId: id, title, from, profile, note, image });
         }
+        const history = gifts.length ? await giftHistory(account) : [];
+        const before = JSON.stringify(history);
+        const saved = new Map(history.map(g => [g.giftId, g]));
+        const firstSeenAt = Math.floor(Date.now() / 1000);
+        for (const gift of gifts) {
+          const previous = saved.get(gift.giftId);
+          if (previous) {
+            if (previous.from === 'Unknown') previous.from = gift.from;
+            previous.profile ||= gift.profile;
+            previous.note ||= gift.note;
+            previous.title ||= gift.title;
+            previous.image ||= gift.image;
+          } else {
+            const entry = { ...gift, firstSeenAt };
+            saved.set(gift.giftId, entry);
+            history.unshift(entry);
+          }
+        }
+        const updated = JSON.stringify(history);
+        if (before !== updated && !await backend.saveGiftHistory(account, updated)) {
+          throw new Error('Could not save gifts. Check the Library Reader data folder.');
+        }
+        if (!pending) return;
+        if (account !== friends.currentUserSteamID.ConvertTo64BitString()) throw new Error('Steam account changed.');
         if (op === 'gifts') data = gifts;
         else {
           const gift = gifts.find(g => g.giftId === giftId);
@@ -227,6 +288,10 @@ export default definePlugin(() => {
             new URLSearchParams({ sessionid }), { timeout: 10000 }).catch(() => null);
           if (Number(result?.success) !== 1) throw new Error('Steam did not confirm the gift. Check your inventory.');
           data = { ...gift, claimed: true };
+          saved.get(giftId)!.claimedAt = Math.floor(Date.now() / 1000);
+          if (!await backend.saveGiftHistory(account, JSON.stringify(history)).catch(() => false)) {
+            console.error('Gift claimed. Could not save the claim time.');
+          }
         }
       } else if (op === 'edit' && validId && ['add', 'remove'].includes(action)) {
         const add = action === 'add';
@@ -263,7 +328,7 @@ export default definePlugin(() => {
       await backend.finishRead(JSON.stringify(op === 'library' ? data : { op, data }));
     } catch (error) {
       if (pending) await backend.finishRead(JSON.stringify({ error: error instanceof Error ? error.message : 'Steam request failed.' }));
-      else console.error('Library request failed', error);
+      else console.error('Library request failed', error instanceof Error ? error.message : 'Steam request failed.');
     } finally {
       if (!stopped) timer = window.setTimeout(checkRequests, 1000);
     }
@@ -280,6 +345,7 @@ export default definePlugin(() => {
     ),
     onDismount() {
       stopped = true;
+      giftDialog?.unregister();
       window.clearTimeout(saleTimer);
       window.clearTimeout(timer);
       cancelApproval?.();

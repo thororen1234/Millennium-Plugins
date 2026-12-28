@@ -145,7 +145,8 @@ test('MCP lists the query and edit tools and refuses unauthorized parameters', (
   assert.equal(init.result.protocolVersion, '2025-06-18');
   assert.ok(list.result.tools.find(t => t.name === 'library').annotations.readOnlyHint);
   assert.ok(list.result.tools.find(t => t.name === 'edit').annotations.destructiveHint);
-  assert.ok(list.result.tools.find(t => t.name === 'gifts').annotations.readOnlyHint);
+  assert.equal(list.result.tools.find(t => t.name === 'gifts').annotations.readOnlyHint, false);
+  assert.ok(list.result.tools.find(t => t.name === 'gift-history').annotations.readOnlyHint);
   assert.ok(list.result.tools.find(t => t.name === 'claim').annotations.destructiveHint);
   assert.equal(list.result.tools.find(t => t.name === 'watch').annotations.readOnlyHint, false);
   assert.equal(invalid.result.isError, true);

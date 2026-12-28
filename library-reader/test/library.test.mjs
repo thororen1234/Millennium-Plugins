@@ -175,21 +175,31 @@ test('claims only a confirmed pending game gift on the same account', async () =
     <div id="tabcontent_pendinggifts">
       <div class="pending_gift" id="pending_gift_${giftId}">
         <div class="pending_gift_leftcol"><a href="https://store.steampowered.com/app/620/">Portal 2</a></div>
-        <div class="signature_line"><a>Alice</a></div><p class="gift_msg_body">Enjoy &amp; have fun!</p>
+        <div class="signature_line"><a href="https://steamcommunity.com/id/alice">Alice</a></div>
+        <p class="gift_msg_body">Enjoy &amp; have fun!<br>猫</p>
       </div>
       <div class="pending_gift" id="pending_gift_1"><div class="pending_giftcard_leftcol"></div></div>
     </div>`;
-  let pending = { op: 'gifts' };
+  let pending = '';
   let account = '123';
   let approve = false;
   let success = 0;
   let reply;
+  let dialogOpened;
+  let scans = 0;
+  let writes = 0;
+  let writable = true;
+  const histories = new Map();
   const posts = [];
   const window = {
+    SteamClient: { Apps: { RegisterForShowPendingGiftsDialog(callback) {
+      dialogOpened = callback;
+      return { unregister() { dialogOpened = null; } };
+    } } },
     appStore: { m_bIsInitialized: true },
     friendStore: { currentUserSteamID: { ConvertTo64BitString: () => account } },
     steamAjaxRequest: {
-      get: async () => page,
+      async get() { scans++; return page; },
       async post(url, form) { posts.push([url, form.get('sessionid')]); return { success }; },
     },
     setTimeout(callback, ms) { if (ms === 1000) this.next = callback; },
@@ -197,7 +207,17 @@ test('claims only a confirmed pending game gift on the same account', async () =
   };
   runInNewContext(outputText, {
     window, exports, URLSearchParams, document: parseHTML('<html></html>').document,
-    backend: { beginRead: () => pending, finishRead(json) { reply = JSON.parse(json); } },
+    backend: {
+      beginRead: () => pending,
+      giftHistory: id => histories.get(id) ?? '[]',
+      async saveGiftHistory(id, json) {
+        if (!writable) return false;
+        histories.set(id, json);
+        writes++;
+        return true;
+      },
+      finishRead(json) { reply = JSON.parse(json); },
+    },
     require: () => ({
       definePlugin: init => init, jsx: (_, props) => props,
       showModal(dialog) {
@@ -210,8 +230,24 @@ test('claims only a confirmed pending game gift on the same account', async () =
   });
   const plugin = exports.default();
   await new Promise(resolve => setImmediate(resolve));
-  const gift = { giftId, title: 'Portal 2', from: 'Alice', note: 'Enjoy & have fun!',
+  const gift = { giftId, title: 'Portal 2', from: 'Alice', note: 'Enjoy & have fun!\n猫',
+    profile: 'https://steamcommunity.com/id/alice',
     image: 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/620/header.jpg' };
+  dialogOpened();
+  await window.next();
+  await window.next();
+  assert.equal(scans, 1);
+  assert.equal(posts.length, 0);
+  assert.equal(reply, undefined);
+  const [{ firstSeenAt }] = JSON.parse(histories.get('123'));
+  assert.ok(firstSeenAt > 0);
+  assert.deepEqual(JSON.parse(histories.get('123')), [{ ...gift, firstSeenAt }]);
+  window.App = { m_CurrentUser: { NotificationCounts: { gifts: 1 } } };
+  await window.next();
+  assert.equal(scans, 2);
+  assert.equal(writes, 1);
+  pending = { op: 'gifts' };
+  await window.next();
   assert.deepEqual(reply.data, [gift]);
   pending = { op: 'claim', giftId: '1' };
   await window.next();
@@ -227,11 +263,37 @@ test('claims only a confirmed pending game gift on the same account', async () =
   approve = true;
   await window.next();
   assert.match(reply.error, /did not confirm/);
+  assert.deepEqual(JSON.parse(histories.get('123')), [{ ...gift, firstSeenAt }]);
   success = 1;
   await window.next();
   assert.deepEqual(posts[1], [`https://steamcommunity.com/gifts/${giftId}/acceptunpack`, 'example']);
   assert.deepEqual(reply.data, { ...gift, claimed: true });
   plugin.onDismount();
+  assert.equal(dialogOpened, null);
+  const before = scans;
+  pending = { op: 'gift-history' };
+  const restarted = exports.default();
+  await new Promise(resolve => setImmediate(resolve));
+  const [{ claimedAt }] = reply.data;
+  assert.ok(claimedAt >= firstSeenAt);
+  assert.deepEqual(reply.data, [{ ...gift, firstSeenAt, claimedAt }]);
+  account = '456';
+  await window.next();
+  assert.deepEqual(reply.data, []);
+  assert.equal(scans, before);
+  assert.equal(histories.size, 1);
+  account = '123';
+  histories.set(account, 'invalid');
+  pending = { op: 'claim', giftId };
+  await window.next();
+  assert.match(reply.error, /read saved gifts/);
+  assert.equal(histories.get(account), 'invalid');
+  histories.delete(account);
+  writable = false;
+  await window.next();
+  assert.match(reply.error, /save gifts/);
+  assert.equal(posts.length, 2);
+  restarted.onDismount();
 });
 
 test('transfers games locally and removes the request', async t => {
@@ -288,5 +350,14 @@ test('transfers games locally and removes the request', async t => {
   await once(socket, 'connect');
   socket.end(JSON.stringify({ op: 'claim', data: { giftId, claimed: true, from: 'Alice', note: 'Enjoy!', title: 'Portal 2' } }));
   assert.equal((await claim).receipt, 'From: Alice\nNote: Enjoy!\nGame/DLC/etc: Portal 2');
+  assert.deepEqual(readdirSync(requests), []);
+  const history = run('gift-history', { query: 'ali' });
+  await new Promise(resolve => setImmediate(resolve));
+  const historyId = readdirSync(requests).find(name => name.endsWith('.query')).slice(0, -6);
+  const reader = createConnection(windows ? `\\\\.\\pipe\\library-reader-${historyId}` : join(requests, historyId));
+  await once(reader, 'connect');
+  const entry = { giftId, from: 'Alice', title: 'Portal 2', note: 'Enjoy!' };
+  reader.end(JSON.stringify({ op: 'gift-history', data: [entry, { giftId: '8', from: 'Bob', title: 'Portal' }] }));
+  assert.deepEqual(await history, [entry]);
   assert.deepEqual(readdirSync(requests), []);
 });

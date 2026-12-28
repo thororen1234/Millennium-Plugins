@@ -20,12 +20,49 @@ if not windows then
     if mac then addr.sun_len = ffi.sizeof(addr) end
     timeout = ffi.new("long[2]", 5, 0)
     ffi.cdef[[
+        int mkdir(const char *path, unsigned int mode);
         int socket(int domain, int type, int protocol);
         int setsockopt(int fd, int level, int option, const void *value, unsigned int len);
         int connect(int fd, const void *addr, unsigned int len);
         long send(int fd, const void *data, size_t size, int flags);
         int close(int fd);
     ]]
+end
+
+local function gift_path(account)
+    if not account:match("^%d+$") or #account > 20 or fs.is_symlink(requests) then return nil end
+    return fs.join(requests, "gifts-" .. account .. ".json")
+end
+
+---@ffi
+---@param account string
+---@return string
+function giftHistory(account)
+    local path = gift_path(account)
+    if not path or fs.is_symlink(path) then return "" end
+    if not fs.exists(path) then return "[]" end
+    return fs.is_file(path) and utils.read_file(path) or ""
+end
+
+---@ffi
+---@param account string
+---@param history string
+---@return boolean
+function saveGiftHistory(account, history)
+    local path = gift_path(account)
+    if not path or fs.is_symlink(path) then return false end
+    if not fs.exists(requests) then
+        if windows then
+            fs.create_directories(requests)
+        elseif ffi.C.mkdir(requests, 448) ~= 0 then
+            return false
+        end
+    end
+    local temp = path .. ".tmp"
+    if fs.is_symlink(temp) or not utils.write_file(temp, history) then return false end
+    if fs.rename(temp, path) then return true end
+    fs.remove(temp)
+    return false
 end
 
 local function disconnect()
